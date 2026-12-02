@@ -13,6 +13,9 @@ def isolated_catalog(tmp_path, monkeypatch):
     """Redirect catalog_root() to a tmp directory for each test."""
     test_root = tmp_path / "prompt_catalog"
     monkeypatch.setattr(cat, "catalog_root", lambda: str(test_root))
+    std_root = tmp_path / "standard"
+    std_root.mkdir()
+    monkeypatch.setattr(cat, "standard_root", lambda: str(std_root))
     test_root.mkdir(exist_ok=True)
     for c in DEFAULT_CATEGORIES:
         (test_root / c).mkdir(exist_ok=True)
@@ -92,3 +95,22 @@ def test_corrupt_json_returns_none_not_raise(isolated_catalog):
     sub = isolated_catalog / "garments"
     (sub / "broken.json").write_text("{ this is not json", encoding="utf-8")
     assert cat.read_entry("garments", "broken") is None
+
+
+def test_custom_overrides_standard_and_writes_stay_custom(isolated_catalog, tmp_path):
+    std = tmp_path / "standard" / "props"
+    std.mkdir(parents=True)
+    (std / "chair.json").write_text('{"props": {"item": "std"}}', encoding="utf-8")
+    assert cat.list_entries("props") == ["chair"]
+    assert cat.read_entry("props", "chair") == {"props": {"item": "std"}}
+    assert cat.is_custom("props", "chair") is False
+    # Deleting a standard entry is refused.
+    assert cat.delete_entry("props", "chair") is False
+    # Saving creates a custom copy; the standard file is untouched.
+    assert cat.write_entry("props", "chair", {"props": {"item": "mine"}})
+    assert cat.read_entry("props", "chair") == {"props": {"item": "mine"}}
+    assert (std / "chair.json").read_text(encoding="utf-8") == '{"props": {"item": "std"}}'
+    assert (isolated_catalog / "props" / "chair.json").is_file()
+    # Deleting the custom copy falls back to the standard entry.
+    assert cat.delete_entry("props", "chair") is True
+    assert cat.read_entry("props", "chair") == {"props": {"item": "std"}}

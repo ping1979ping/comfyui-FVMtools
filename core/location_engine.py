@@ -69,6 +69,12 @@ def _location_lists_root() -> str:
     return os.path.normpath(os.path.join(here, "..", "location_lists"))
 
 
+def _location_roots() -> list[str]:
+    """Custom layer first, then the standard lists (see core/user_data.py)."""
+    from .user_data import custom_dir
+    return [custom_dir("location_lists"), _location_lists_root()]
+
+
 def get_available_location_sets() -> list[str]:
     """Return location set names available on disk (sorted, POSIX-form).
 
@@ -77,18 +83,18 @@ def get_available_location_sets() -> list[str]:
     slashes (e.g. "indoor/business/skyscraper_lobby" or legacy flat
     "outdoor_urban_brutalist"). Hidden (.) and private (_) dirs are skipped.
     """
-    root = _location_lists_root()
-    if not os.path.isdir(root):
-        return []
-    sets = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames
-                       if not d.startswith("_") and not d.startswith(".")]
-        if "background.txt" in filenames:
-            rel = os.path.relpath(dirpath, root)
-            if rel != ".":
-                sets.append(rel.replace(os.sep, "/"))
-            dirnames.clear()
+    sets = set()
+    for root in _location_roots():
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames
+                           if not d.startswith("_") and not d.startswith(".")]
+            if "background.txt" in filenames:
+                rel = os.path.relpath(dirpath, root)
+                if rel != ".":
+                    sets.add(rel.replace(os.sep, "/"))
+                dirnames.clear()
     return sorted(sets)
 
 
@@ -154,15 +160,15 @@ def load_location_elements(element_id: str, location_set: str) -> list[dict]:
 
     Returns: list of {name, probability, coverage_range, texture}.
     """
-    root = _location_lists_root()
-    path = os.path.join(root, location_set, f"{element_id}.txt")
-    if not os.path.isfile(path):
-        legacy = _resolve_legacy_slug(location_set, root)
-        if legacy is None:
-            return []
-        path = os.path.join(root, legacy, f"{element_id}.txt")
-        if not os.path.isfile(path):
-            return []
+    roots = _location_roots()
+    candidates = [os.path.join(r, location_set, f"{element_id}.txt") for r in roots]
+    for r in roots:
+        legacy = _resolve_legacy_slug(location_set, r)
+        if legacy is not None:
+            candidates.append(os.path.join(r, legacy, f"{element_id}.txt"))
+    path = next((p for p in candidates if os.path.isfile(p)), None)
+    if path is None:
+        return []
 
     entries = []
     with open(path, "r", encoding="utf-8") as f:

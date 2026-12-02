@@ -64,7 +64,6 @@ try:
     import os
     from aiohttp import web
     from server import PromptServer
-    from .core.outfit_lists import _get_lists_path
 
     # ── API routes for LoRA info (CivitAI lookup) ──
     import hashlib
@@ -407,104 +406,72 @@ try:
         """A list filename is a single segment — no path separators / traversal."""
         return bool(name) and "/" not in name and "\\" not in name and ".." not in name
 
-    @PromptServer.instance.routes.get("/fvmtools/outfit-files")
-    async def _get_outfit_files(request):
-        """List .txt files in an outfit set directory."""
-        set_dir = _safe_set_dir(_get_lists_path(), request.rel_url.query.get("set", ""))
-        if set_dir is None:
-            return web.json_response({"error": "invalid set"}, status=400)
-        if not os.path.isdir(set_dir):
-            return web.json_response({"error": "set not found"}, status=404)
-        files = sorted(f[:-4] for f in os.listdir(set_dir) if f.endswith(".txt"))
-        return web.json_response({"files": files})
+    # ── Outfit / location list editing ──
+    # Two layers (core/user_data.py): reads prefer custom/, saves always go
+    # to custom/ so the tracked standard lists are never modified.
 
-    @PromptServer.instance.routes.get("/fvmtools/outfit-list")
-    async def _get_outfit_list(request):
-        """Read a .txt list file."""
-        outfit_set = request.rel_url.query.get("set", "")
-        filename = request.rel_url.query.get("file", "")
-        if not outfit_set or not filename:
-            return web.json_response({"error": "missing params"}, status=400)
-        set_dir = _safe_set_dir(_get_lists_path(), outfit_set)
-        if set_dir is None or not _safe_filename(filename):
-            return web.json_response({"error": "invalid path"}, status=400)
-        file_path = os.path.join(set_dir, f"{filename}.txt")
-        if not os.path.isfile(file_path):
+    from .core.location_engine import _location_roots
+    from .core.outfit_lists import _list_roots as _outfit_roots
+
+    def _register_list_routes(kind, roots_fn):
+        def set_dirs(set_name):
+            dirs = [_safe_set_dir(r, set_name) for r in roots_fn()]
+            return None if None in dirs else dirs
+
+        @PromptServer.instance.routes.get(f"/fvmtools/{kind}-files")
+        async def _get_files(request):
+            dirs = set_dirs(request.rel_url.query.get("set", ""))
+            if dirs is None:
+                return web.json_response({"error": "invalid set"}, status=400)
+            existing = [d for d in dirs if os.path.isdir(d)]
+            if not existing:
+                return web.json_response({"error": "set not found"}, status=404)
+            files = sorted({f[:-4] for d in existing for f in os.listdir(d)
+                            if f.endswith(".txt")})
+            return web.json_response({"files": files})
+
+        @PromptServer.instance.routes.get(f"/fvmtools/{kind}-list")
+        async def _get_list(request):
+            set_name = request.rel_url.query.get("set", "")
+            filename = request.rel_url.query.get("file", "")
+            if not set_name or not filename:
+                return web.json_response({"error": "missing params"}, status=400)
+            dirs = set_dirs(set_name)
+            if dirs is None or not _safe_filename(filename):
+                return web.json_response({"error": "invalid path"}, status=400)
+            for layer, d in zip(("custom", "standard"), dirs):
+                file_path = os.path.join(d, f"{filename}.txt")
+                if os.path.isfile(file_path):
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        content = f.read()
+                    return web.json_response(
+                        {"content": content, "path": file_path, "layer": layer})
             return web.json_response({"error": "file not found"}, status=404)
-        with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        return web.json_response({"content": content, "path": file_path})
 
-    @PromptServer.instance.routes.post("/fvmtools/outfit-list")
-    async def _save_outfit_list(request):
-        """Save a .txt list file."""
-        data = await request.json()
-        outfit_set = data.get("set", "")
-        filename = data.get("file", "")
-        content = data.get("content", "")
-        if not outfit_set or not filename:
-            return web.json_response({"error": "missing params"}, status=400)
-        set_dir = _safe_set_dir(_get_lists_path(), outfit_set)
-        if set_dir is None or not _safe_filename(filename):
-            return web.json_response({"error": "invalid path"}, status=400)
-        file_path = os.path.join(set_dir, f"{filename}.txt")
-        if not os.path.isdir(set_dir):
-            return web.json_response({"error": "set not found"}, status=404)
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return web.json_response({"success": True})
+        @PromptServer.instance.routes.post(f"/fvmtools/{kind}-list")
+        async def _save_list(request):
+            data = await request.json()
+            set_name = data.get("set", "")
+            filename = data.get("file", "")
+            content = data.get("content", "")
+            if not set_name or not filename:
+                return web.json_response({"error": "missing params"}, status=400)
+            dirs = set_dirs(set_name)
+            if dirs is None or not _safe_filename(filename):
+                return web.json_response({"error": "invalid path"}, status=400)
+            if not any(os.path.isdir(d) for d in dirs):
+                return web.json_response({"error": "set not found"}, status=404)
+            custom_set = dirs[0]
+            file_path = os.path.join(custom_set, f"{filename}.txt")
+            created_copy = not os.path.isfile(file_path)
+            os.makedirs(custom_set, exist_ok=True)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            return web.json_response(
+                {"success": True, "path": file_path, "created_copy": created_copy})
 
-    # ── Location list editing (parallel to outfit-list) ──
-
-    def _get_location_lists_path():
-        here = os.path.dirname(os.path.abspath(__file__))
-        return os.path.join(here, "location_lists")
-
-    @PromptServer.instance.routes.get("/fvmtools/location-files")
-    async def _get_location_files(request):
-        set_dir = _safe_set_dir(
-            _get_location_lists_path(), request.rel_url.query.get("set", "")
-        )
-        if set_dir is None:
-            return web.json_response({"error": "invalid set"}, status=400)
-        if not os.path.isdir(set_dir):
-            return web.json_response({"error": "set not found"}, status=404)
-        files = sorted(f[:-4] for f in os.listdir(set_dir) if f.endswith(".txt"))
-        return web.json_response({"files": files})
-
-    @PromptServer.instance.routes.get("/fvmtools/location-list")
-    async def _get_location_list(request):
-        location_set = request.rel_url.query.get("set", "")
-        filename = request.rel_url.query.get("file", "")
-        if not location_set or not filename:
-            return web.json_response({"error": "missing params"}, status=400)
-        set_dir = _safe_set_dir(_get_location_lists_path(), location_set)
-        if set_dir is None or not _safe_filename(filename):
-            return web.json_response({"error": "invalid path"}, status=400)
-        file_path = os.path.join(set_dir, f"{filename}.txt")
-        if not os.path.isfile(file_path):
-            return web.json_response({"error": "file not found"}, status=404)
-        with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        return web.json_response({"content": content, "path": file_path})
-
-    @PromptServer.instance.routes.post("/fvmtools/location-list")
-    async def _save_location_list(request):
-        data = await request.json()
-        location_set = data.get("set", "")
-        filename = data.get("file", "")
-        content = data.get("content", "")
-        if not location_set or not filename:
-            return web.json_response({"error": "missing params"}, status=400)
-        set_dir = _safe_set_dir(_get_location_lists_path(), location_set)
-        if set_dir is None or not _safe_filename(filename):
-            return web.json_response({"error": "invalid path"}, status=400)
-        file_path = os.path.join(set_dir, f"{filename}.txt")
-        if not os.path.isdir(set_dir):
-            return web.json_response({"error": "set not found"}, status=404)
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return web.json_response({"success": True})
+    _register_list_routes("outfit", _outfit_roots)
+    _register_list_routes("location", _location_roots)
 
     # ── JB prompt-catalog routes ──
 
@@ -535,10 +502,11 @@ try:
         data = body.get("data")
         if data is None:
             return web.json_response({"error": "missing data"}, status=400)
+        created_copy = not _jb_catalog.is_custom(category, name)
         ok = _jb_catalog.write_entry(category, name, data)
         if not ok:
             return web.json_response({"error": "invalid name or category"}, status=400)
-        return web.json_response({"success": True})
+        return web.json_response({"success": True, "created_copy": created_copy})
 
     @PromptServer.instance.routes.delete("/fvmtools/jb-catalog-entry")
     async def _delete_jb_catalog_entry(request):

@@ -122,7 +122,7 @@ function createEditorModal() {
             const data = await resp.json();
             if (data.success) {
                 dirty = false;
-                status.textContent = "Saved! Changes active on next Queue.";
+                status.textContent = (data.created_copy ? "Saved as local copy in custom/: " : "Saved to custom/: ") + data.path + " (active on next Queue)";
                 status.style.color = "#a6e3a1";
             } else {
                 status.textContent = "Save failed: " + (data.error || "unknown");

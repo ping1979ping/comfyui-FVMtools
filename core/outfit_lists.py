@@ -5,6 +5,7 @@ from typing import Optional
 
 from .config import get_config, _get_project_root
 from .list_braces import split_fields
+from .user_data import custom_dir
 
 
 def _get_lists_path():
@@ -17,6 +18,11 @@ def _get_lists_path():
     return os.path.join(_get_project_root(), "outfit_lists")
 
 
+def _list_roots():
+    """Custom layer first, then the standard lists (see core/user_data.py)."""
+    return [custom_dir("outfit_lists"), _get_lists_path()]
+
+
 def get_available_sets():
     """Scan outfit_lists/ recursively for outfit sets.
 
@@ -26,19 +32,18 @@ def get_available_sets():
     and hierarchical paths ("female/casual/general"). Hidden (.) and private
     (_) dirs are skipped.
     """
-    lists_path = _get_lists_path()
-    if not os.path.isdir(lists_path):
-        return []
-
-    sets = []
-    for dirpath, dirnames, filenames in os.walk(lists_path):
-        dirnames[:] = [d for d in dirnames
-                       if not d.startswith("_") and not d.startswith(".")]
-        if "fabrics.txt" in filenames:
-            rel = os.path.relpath(dirpath, lists_path)
-            if rel != ".":
-                sets.append(rel.replace(os.sep, "/"))
-            dirnames.clear()
+    sets = set()
+    for lists_path in _list_roots():
+        if not os.path.isdir(lists_path):
+            continue
+        for dirpath, dirnames, filenames in os.walk(lists_path):
+            dirnames[:] = [d for d in dirnames
+                           if not d.startswith("_") and not d.startswith(".")]
+            if "fabrics.txt" in filenames:
+                rel = os.path.relpath(dirpath, lists_path)
+                if rel != ".":
+                    sets.add(rel.replace(os.sep, "/"))
+                dirnames.clear()
     return sorted(sets)
 
 
@@ -87,16 +92,18 @@ def _resolve_outfit_path(outfit_set: str, filename: str) -> Optional[str]:
     Tries the direct path first; if missing, applies the legacy slug fallback.
     Returns None if neither resolves to an existing file.
     """
-    lists_path = _get_lists_path()
-    direct = os.path.join(lists_path, outfit_set, filename)
-    if os.path.isfile(direct):
-        return direct
-    legacy = _resolve_legacy_outfit_slug(outfit_set, lists_path)
-    if legacy is None:
-        return None
-    fallback = os.path.join(lists_path, legacy, filename)
-    if os.path.isfile(fallback):
-        return fallback
+    roots = _list_roots()
+    for lists_path in roots:
+        direct = os.path.join(lists_path, outfit_set, filename)
+        if os.path.isfile(direct):
+            return direct
+    for lists_path in roots:
+        legacy = _resolve_legacy_outfit_slug(outfit_set, lists_path)
+        if legacy is None:
+            continue
+        fallback = os.path.join(lists_path, legacy, filename)
+        if os.path.isfile(fallback):
+            return fallback
     return None
 
 
@@ -290,10 +297,10 @@ def load_fabric_harmony():
     """Load fabric harmony rules from fabric_harmony.txt (global, at outfit_lists/ root).
     Returns: dict {"luxury": ["luxury", "natural"], ...}
     """
-    lists_path = _get_lists_path()
-    file_path = os.path.join(lists_path, "fabric_harmony.txt")
-
-    if not os.path.isfile(file_path):
+    file_path = next((p for p in (os.path.join(r, "fabric_harmony.txt")
+                                  for r in _list_roots())
+                      if os.path.isfile(p)), None)
+    if file_path is None:
         return {}
 
     harmony = {}

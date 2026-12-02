@@ -4,9 +4,9 @@ Catalog layout mirrors ``outfit_lists/`` and ``location_lists/``:
 
   prompt_catalog/
   ├── faces/
-  │   └── east_asian_young_woman.json
+  │   └── example_face.json
   ├── garments/
-  │   └── hosiery_sheer_seamed.json
+  │   └── example_shirt.json
   ├── locations/
   ├── scenes/
   └── props/
@@ -15,6 +15,10 @@ Each ``.json`` file holds one snippet of structured prompt data the
 JB Builder pastes as rows when picked from the Insert From Catalog
 dropdown. The Edit Catalog modal calls these helpers via HTTP routes
 registered in ``__init__.py``.
+
+Two layers: the tracked standard catalog (``standard_root()``) and the
+gitignored custom catalog (``catalog_root()``, see core/user_data.py).
+Lookups prefer custom; writes and deletes only touch custom.
 """
 
 from __future__ import annotations
@@ -26,14 +30,20 @@ from typing import Any
 DEFAULT_CATEGORIES = ("faces", "garments", "locations", "scenes", "props")
 
 
+def standard_root() -> str:
+    """Tracked standard catalog shipped with the repo (read-only)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.normpath(os.path.join(here, "..", "..", "prompt_catalog"))
+
+
 def catalog_root() -> str:
-    """Return the absolute path to ``prompt_catalog/``.
+    """Return the writable custom catalog root.
 
     Auto-creates the directory + default-category subdirs on first call so
     the modal never sees a missing tree.
     """
-    here = os.path.dirname(os.path.abspath(__file__))
-    root = os.path.normpath(os.path.join(here, "..", "..", "prompt_catalog"))
+    from ..user_data import custom_dir
+    root = custom_dir("prompt_catalog")
     if not os.path.isdir(root):
         os.makedirs(root, exist_ok=True)
     for cat in DEFAULT_CATEGORIES:
@@ -45,34 +55,39 @@ def catalog_root() -> str:
 
 def list_categories() -> list[str]:
     """List visible category subdirectories under ``prompt_catalog/``."""
-    root = catalog_root()
-    cats = []
-    for entry in sorted(os.listdir(root)):
-        full = os.path.join(root, entry)
-        if os.path.isdir(full) and not entry.startswith(("_", ".")):
-            cats.append(entry)
-    return cats
+    cats = set()
+    for root in _roots():
+        if not os.path.isdir(root):
+            continue
+        for entry in os.listdir(root):
+            full = os.path.join(root, entry)
+            if os.path.isdir(full) and not entry.startswith(("_", ".")):
+                cats.add(entry)
+    return sorted(cats)
 
 
 def list_entries(category: str) -> list[str]:
     """List snippet names (filenames without ``.json``) in a category."""
     if not _is_safe_name(category):
         return []
-    root = catalog_root()
-    sub = os.path.join(root, category)
-    if not os.path.isdir(sub):
-        return []
-    out = []
-    for f in sorted(os.listdir(sub)):
-        if f.endswith(".json") and not f.startswith(("_", ".")):
-            out.append(f[:-5])
-    return out
+    out = set()
+    for root in _roots():
+        sub = os.path.join(root, category)
+        if not os.path.isdir(sub):
+            continue
+        for f in os.listdir(sub):
+            if f.endswith(".json") and not f.startswith(("_", ".")):
+                out.add(f[:-5])
+    return sorted(out)
 
 
 def read_entry(category: str, name: str) -> Any:
     """Read a snippet's JSON content. Returns ``None`` if missing."""
-    path = _entry_path(category, name)
-    if path is None or not os.path.isfile(path):
+    if not _is_safe_name(category) or not _is_safe_name(name):
+        return None
+    path = next((p for p in (os.path.join(r, category, f"{name}.json")
+                             for r in _roots()) if os.path.isfile(p)), None)
+    if path is None:
         return None
     with open(path, "r", encoding="utf-8") as f:
         try:
@@ -94,8 +109,14 @@ def write_entry(category: str, name: str, data: Any) -> bool:
     return True
 
 
+def is_custom(category: str, name: str) -> bool:
+    """True if the entry has a custom-layer file."""
+    path = _entry_path(category, name)
+    return path is not None and os.path.isfile(path)
+
+
 def delete_entry(category: str, name: str) -> bool:
-    """Delete a snippet file. Returns True if the file existed and was removed."""
+    """Delete a custom snippet file. Standard entries are never deleted."""
     path = _entry_path(category, name)
     if path is None or not os.path.isfile(path):
         return False
@@ -117,7 +138,12 @@ def _is_safe_name(name: str) -> bool:
     return True
 
 
+def _roots() -> list[str]:
+    return [catalog_root(), standard_root()]
+
+
 def _entry_path(category: str, name: str) -> str | None:
+    """Custom-layer path of an entry (the only writable location)."""
     if not _is_safe_name(category) or not _is_safe_name(name):
         return None
     root = catalog_root()

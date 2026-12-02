@@ -192,7 +192,7 @@ function createCatalogModal() {
         const data = await resp.json();
         if (data.success) {
             dirty = false;
-            status.textContent = "Saved.";
+            status.textContent = data.created_copy ? "Saved as local copy in custom/." : "Saved to custom/.";
             status.style.color = "#a6e3a1";
             if (onChangedCb) onChangedCb();
         } else {
@@ -231,7 +231,13 @@ function createCatalogModal() {
         if (!entrySelect.value) return;
         if (!confirm(`Delete ${catSelect.value}/${entrySelect.value}.json?`)) return;
         const url = `/fvmtools/jb-catalog-entry?category=${encodeURIComponent(catSelect.value)}&name=${encodeURIComponent(entrySelect.value)}`;
-        await api.fetchApi(url, { method: "DELETE" });
+        const resp = await api.fetchApi(url, { method: "DELETE" });
+        const data = await resp.json();
+        if (!data.success) {
+            status.textContent = "Standard entries cannot be deleted (only custom/ copies).";
+            status.style.color = "#f38ba8";
+            return;
+        }
         await refreshEntries();
         if (onChangedCb) onChangedCb();
     }

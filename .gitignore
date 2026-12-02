@@ -43,3 +43,9 @@ MagicMock/
 # Live-Runs erzeugen Szenen, Masken, Logs und Zwischenbilder — teils GB-weise.
 # Komplett ignorieren; die Laeufe werden bei Bedarf neu erzeugt.
 /tests/live/
+
+# Personal data layer (core/user_data.py): own outfit/location sets and
+# prompt-catalog entries, plus every edit made in the Edit dialogs. The
+# standard sets next to it are tracked; custom/ never goes to GitHub.
+/custom/*
+!/custom/.gitkeep
