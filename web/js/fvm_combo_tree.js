@@ -4,7 +4,8 @@
 // folder trees. Adapted from pysssss/ComfyUI-Custom-Scripts betterCombos.js.
 
 import { app } from "../../scripts/app.js";
-import { $el } from "../../scripts/ui.js";
+// scripts/ui.js is a deprecated shim (issue #1); read the public API directly.
+const { $el } = window.comfyAPI.ui;
 
 const TREE_ENABLED_NODES = new Set([
     "FVM_SMP_LocationGenerator",

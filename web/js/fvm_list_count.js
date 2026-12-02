@@ -1,5 +1,6 @@
 import { app } from "../../../scripts/app.js";
-import { ComfyWidgets } from "../../../scripts/widgets.js";
+// scripts/widgets.js is a deprecated shim; read the API object directly.
+const { ComfyWidgets } = window.comfyAPI.widgets;
 
 // List / Batch Count: the node reports what it received (LIST / BATCH / SINGLE
 // plus the socket type) and the count in one read-only text box on the node.
