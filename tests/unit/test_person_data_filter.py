@@ -279,6 +279,10 @@ class TestGate:
 
         monkeypatch.setattr(pdf, "sam3_prepare", fake_prepare)
         monkeypatch.setattr(pdf, "sam3_ground", fake_ground)
+        # P1/P3 fall back to InsightFace; no model here (and a mocked
+        # models_dir is refused), so the fallback finds no faces.
+        monkeypatch.setattr(pdf.PersonDataFilter, "_insightface_gender",
+                            lambda *a, **k: {})
 
         filtered, remaining, *_ = run(pd_data, gender="female", count=0,
                                       images=image, sam3_model={"fake": True})

@@ -127,6 +127,18 @@ def test_sam3_text_aux_smart_skip_path_runs():
     assert "SAM3" in report or "sam3" in report.lower()
 
 
+class _NoFaceAnalyzer:
+    """Stand-in for FaceAnalyzer: the skipped-aux path falls through to face
+    regen, which needs InsightFace; a mocked models_dir is refused there."""
+
+    def __init__(self, *_a, **_k):
+        pass
+
+    def detect_faces(self, _bgr):
+        return []
+
+
+@patch("nodes.person_data_refiner.FaceAnalyzer", _NoFaceAnalyzer)
 def test_sam3_text_aux_disabled_when_label_empty():
     """No label, no YOLO → aux pipeline must skip entirely."""
     pd = _make_person_data(num_refs=2, h=64, w=64, batch_size=1)
@@ -140,6 +152,7 @@ def test_sam3_text_aux_disabled_when_label_empty():
     assert "aux_masks" not in new_pd or new_pd.get("aux_masks") == pd.get("aux_masks")
 
 
+@patch("nodes.person_data_refiner.FaceAnalyzer", _NoFaceAnalyzer)
 def test_sam3_text_aux_disabled_when_sam3_missing():
     """Label provided but no SAM3 model → aux pipeline must skip."""
     pd = _make_person_data(num_refs=2, h=64, w=64, batch_size=1)
