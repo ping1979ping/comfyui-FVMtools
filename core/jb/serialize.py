@@ -34,15 +34,28 @@ ALL_FORMATS   = (PRETTY_JSON, COMPACT_JSON, LOOSE_KEYS, NATURAL, SENTENCES)
 
 # Keys that describe HOW something was generated, not WHAT is in the image.
 # JSON-native models (Ideogram 4) tolerate them; Krea 2 / Qwen reads them as
-# part of the description, so "natural" drops them.
+# part of the description, so "natural" and "sentences" drop them.
+#
+# Only FVM-specific names belong here, never everyday words: a user row named
+# "style", "contrast", "warmth" or "notes" is content and must survive. Numeric
+# metadata needs no entry at all (bare numbers are dropped anyway).
 NON_PROMPT_KEYS = frozenset({
-    "seed", "set_name", "style_preset", "style", "coverage_target", "formality",
-    "effective_formality", "active_slots", "color_role", "color_resolved",
-    "color_tone", "color_mood", "num_colors", "harmony_type", "harmony",
-    "vibrancy", "contrast", "warmth", "is_override", "slot", "region",
-    "region_id", "probability", "version", "canvas", "notes", "id",
-    "palette", "palette_string", "raw_tokens", "hex", "rgb", "hsl",
+    "set_name", "style_preset", "coverage_target", "effective_formality",
+    "active_slots", "color_role", "color_resolved", "color_mood",
+    "num_colors", "harmony_type", "is_override", "region_id",
+    "palette_string", "raw_tokens",
 })
+
+# Everyday words that the Outfit / Location blocks use as metadata. Dropped
+# only inside such a block (a dict carrying "set_name"), never elsewhere.
+BLOCK_META_KEYS = frozenset({"seed", "formality", "color_tone"})
+
+
+def is_meta_key(key: Any, node: dict) -> bool:
+    """True if ``node[key]`` is generation metadata, not image content."""
+    ks = str(key)
+    return (ks.startswith("_") or ks in NON_PROMPT_KEYS
+            or (ks in BLOCK_META_KEYS and "set_name" in node))
 
 # When a node already produced a ready-to-read phrase, use only that and skip
 # the pieces it was assembled from.
@@ -318,7 +331,7 @@ def natural_phrases(obj: Any) -> list[str]:
                 # under such a key. FVM_JB_Stitcher used to store bare prose
                 # fragments under "__inputN" and they disappeared here without
                 # a warning; it now uses the plain slot name ("input_3").
-                if key in NON_PROMPT_KEYS or str(key).startswith("_"):
+                if is_meta_key(key, node):
                     continue
                 walk(value)
         elif isinstance(node, (list, tuple)):

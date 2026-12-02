@@ -187,3 +187,39 @@ def test_real_metadata_keys_are_still_filtered_in_natural():
     assert out == "grey tee"
     assert "lace_v2" not in out
     assert "internal note" not in out
+
+
+def test_style_is_content_not_metadata():
+    """A hair 'style' is describing text and must survive natural/sentences
+    (it used to be dropped as metadata); the palette preset name moved to
+    'style_preset', which stays dropped."""
+    from core.jb.serialize import NATURAL, emit
+    from core.jb.sentences import emit_sentences
+    data = {"scene": {"hair": {"color": "auburn", "style": "loose waves"}},
+            "palette": {"style_preset": "earthy"}}
+    for out in (emit(data, NATURAL), emit_sentences(data)):
+        assert "loose waves" in out
+        assert "earthy" not in out
+
+
+@pytest.mark.parametrize("key", ["contrast", "warmth", "palette", "notes", "canvas",
+                                 "region", "slot", "id", "version", "harmony",
+                                 "color_tone", "formality", "seed", "style"])
+def test_everyday_keys_in_user_rows_survive(key):
+    """Everyday words are content in user rows; only FVM-specific names and
+    '_' keys are metadata."""
+    from core.jb.serialize import NATURAL, emit
+    from core.jb.sentences import emit_sentences
+    data = {"scene": {"lighting": {key: "zzmarker words"}}}
+    assert "zzmarker words" in emit(data, NATURAL)
+    assert "zzmarker words" in emit_sentences(data)
+
+
+def test_block_meta_keys_dropped_only_inside_blocks():
+    from core.jb.serialize import NATURAL, emit
+    block = {"outfit": {"set_name": "female/x", "formality": "zzformal",
+                        "color_tone": "zztone", "seed": 7,
+                        "garments": {"top": {"prompt_fragment": "a plain shirt"}}}}
+    out = emit(block, NATURAL)
+    assert "a plain shirt" in out
+    assert "zzformal" not in out and "zztone" not in out

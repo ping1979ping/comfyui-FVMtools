@@ -160,7 +160,7 @@ class FVM_SMP_ColorGenerator:
 
         palette: dict = {
             "seed": seed,
-            "style": style_preset,
+            "style_preset": style_preset,
             "color_tone": tone,
             "num_colors": num_colors,
             "garment_colors": garment_colors,

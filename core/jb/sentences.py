@@ -32,7 +32,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .serialize import NON_PROMPT_KEYS, PHRASE_KEYS, SENTENCES  # noqa: F401  (SENTENCES re-exported)
+from .serialize import NON_PROMPT_KEYS, PHRASE_KEYS, SENTENCES, is_meta_key  # noqa: F401  (SENTENCES re-exported)
 
 # ─── Wording ───────────────────────────────────────────────────────────
 
@@ -241,7 +241,7 @@ def _block(node: dict, intro_fn) -> list[str]:
         out.append(intro)
     for key, value in node.items():
         ks = str(key)
-        if ks in NON_PROMPT_KEYS or ks.startswith("_"):
+        if is_meta_key(ks, node):
             continue  # set_name is consumed by the intro; the rest is metadata
         out.extend(_collect(value, ks))
     return out
@@ -272,7 +272,7 @@ def _collect(node: Any, key: str | None) -> list[str]:
         branches: list[tuple[str, Any]] = []
         for k, v in node.items():
             ks = str(k)
-            if ks in NON_PROMPT_KEYS or ks.startswith("_"):
+            if is_meta_key(ks, node):
                 continue
             if isinstance(v, dict):
                 branches.append((ks, v))

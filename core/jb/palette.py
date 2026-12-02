@@ -150,7 +150,7 @@ def build_palette(*, seed: int, num_colors: int = 5, harmony_type: str = "auto",
 
     return {
         "seed":              seed,
-        "style":             style_preset,
+        "style_preset":      style_preset,
         "color_mood":        color_mood,
         "color_tone":        tone,
         "num_colors":        num_colors,
@@ -197,7 +197,7 @@ def _palette_from_names(*, names: list[str], seed: int, color_mood: str,
 
     return {
         "seed":              seed,
-        "style":             style_preset,
+        "style_preset":      style_preset,
         "color_mood":        color_mood,
         "color_tone":        tone,
         "num_colors":        len(names),
